@@ -53,9 +53,9 @@ test("errors and odd input never let anyone in", async () => {
   for (const pin of [4071, null, undefined, "407", "4071 ", "4071\n", "４０７１", ["4071"], { toString: () => "4071" }]) assert.equal((await v.verify("a", pin, r)).outcome, "INVALID_INPUT");
   const broken = (reserve: AttemptStore["reserve"]) => make({ reserve, settle: async () => {}, clear: async () => {} });
   await assert.rejects(broken(async () => { throw new Error("db down"); }).verify("a", "4071", r), /db down/);
-  const good = { counted: true, streak: 1, total: 1, waitMs: 0 };
-  for (const n of [0, "1", null, { streak: 1, recent: 1 }, { ...good, counted: undefined }, { ...good, streak: 0 }, { ...good, total: 0 }, { ...good, total: NaN }, { ...good, streak: 1.5 }, { ...good, waitMs: undefined }, { ...good, waitMs: NaN }, { ...good, waitMs: -1 }, { ...good, waitMs: 5 }, { ...good, counted: false }]) await assert.rejects(broken(async () => n as never).verify("a", "4071", r), /attempt_store_invalid/);
-  await assert.rejects(make({ reserve: async () => ({ counted: true, streak: 1, total: 1, waitMs: 0 }), settle: async () => { throw new Error("db down"); }, clear: async () => {} }).verify("a", "4071", r), /db down/);
+  const good = { counted: true, streak: 1, total: 1, waitMs: 0, generation: 0 };
+  for (const n of [0, "1", null, { streak: 1, recent: 1 }, { ...good, counted: undefined }, { ...good, streak: 0 }, { ...good, total: 0 }, { ...good, total: NaN }, { ...good, streak: 1.5 }, { ...good, waitMs: undefined }, { ...good, waitMs: NaN }, { ...good, waitMs: -1 }, { ...good, waitMs: 5 }, { ...good, counted: false }, { ...good, generation: undefined }, { ...good, generation: -1 }, { ...good, generation: 0.5 }]) await assert.rejects(broken(async () => n as never).verify("a", "4071", r), /attempt_store_invalid/);
+  await assert.rejects(make({ reserve: async () => ({ counted: true, streak: 1, total: 1, waitMs: 0, generation: 0 }), settle: async () => { throw new Error("db down"); }, clear: async () => {} }).verify("a", "4071", r), /db down/);
   await assert.rejects(v.enroll("a", "1234"), /pin_too_easy/);
   await assert.rejects(v.enroll("a", "12"), /pin_invalid/);
   assert.throws(() => make(undefined, randomBytes(16)), /server_key_too_short/);
@@ -70,7 +70,7 @@ test("a correct PIN does not erase guesses made while it was being checked", asy
   await store.reserve("a", limits);
   await store.reserve("a", limits);
   await store.settle("a", mine);
-  assert.deepEqual(await store.reserve("a", limits), { counted: true, streak: 3, total: 3, waitMs: 0 });
+  assert.deepEqual(await store.reserve("a", limits), { counted: true, streak: 3, total: 3, waitMs: 0, generation: 0 });
 });
 
 test("a damaged record looks like a wrong PIN and is reported to the owner of the server", async () => {
@@ -214,17 +214,54 @@ test("the store itself refuses at each limit and then changes nothing", async ()
   const store = memoryAttemptStore({ now: () => time });
   const first = await store.reserve("a", step);
   await store.reserve("a", step);
-  for (let i = 0; i < 3; i++) assert.deepEqual(await store.reserve("a", step), { counted: false, streak: 2, total: 2, waitMs: 0 }); // in a row
+  for (let i = 0; i < 3; i++) assert.deepEqual(await store.reserve("a", step), { counted: false, streak: 2, total: 2, waitMs: 0, generation: 0 }); // in a row
   await store.settle("a", { ...first, streak: 2 });
   await store.reserve("a", step);
   await store.settle("a", { ...first, streak: 1, total: 2 });
   await store.reserve("a", step);
   await store.reserve("a", { ...step, maxAttempts: 9 });
   time += 1e12;
-  for (let i = 0; i < 3; i++) assert.deepEqual(await store.reserve("a", { ...step, maxAttempts: 9 }), { counted: false, streak: 2, total: 3, waitMs: 0 }); // in total
+  for (let i = 0; i < 3; i++) assert.deepEqual(await store.reserve("a", { ...step, maxAttempts: 9 }), { counted: false, streak: 2, total: 3, waitMs: 0, generation: 0 }); // in total
   const slow = { maxAttempts: 9, maxTotal: 9, waits: [50] };
   await store.reserve("b", slow);
-  for (let i = 0; i < 3; i++) assert.deepEqual(await store.reserve("b", slow), { counted: false, streak: 1, total: 1, waitMs: 50 }); // waiting
+  for (let i = 0; i < 3; i++) assert.deepEqual(await store.reserve("b", slow), { counted: false, streak: 1, total: 1, waitMs: 50, generation: 0 }); // waiting
   time += 50;
-  assert.deepEqual(await store.reserve("b", slow), { counted: true, streak: 2, total: 2, waitMs: 0 });
+  assert.deepEqual(await store.reserve("b", slow), { counted: true, streak: 2, total: 2, waitMs: 0, generation: 0 });
+});
+
+test("a correct PIN that finishes after a reset takes no later try off the count", async () => {
+  const store = memoryAttemptStore();
+  const late = await store.reserve("a", limits);
+  await store.clear("a");
+  for (let i = 0; i < 2; i++) await store.reserve("a", limits);
+  await store.settle("a", late);
+  assert.deepEqual(await store.reserve("a", limits), { counted: true, streak: 3, total: 3, waitMs: 0, generation: 1 });
+  // the same through the verifier: the owner's check is still running when the reset and a wrong try happen
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const base = memoryAttemptStore();
+  const v = make({ ...base, settle: async (id, r) => { await held; await base.settle(id, r); } }, undefined, { maxAttempts: 3, maxTotal: 3 });
+  const r = await v.enroll("a", "4071");
+  const running = v.verify("a", "4071", r);
+  await v.resetAfterStrongReauth("a");
+  assert.equal((await v.verify("a", "4072", r)).attemptsLeft, 2);
+  release();
+  assert.equal((await running).outcome, "OK");
+  assert.equal((await v.verify("a", "4072", r)).attemptsLeft, 1);
+});
+
+test("after a correct PIN, attemptsLeft is exactly the number of mistakes until the block", async () => {
+  for (const wrongBefore of [0, 5, 7, 9]) {
+    const v = make(undefined, undefined, { maxAttempts: 4, maxTotal: 10, waits: [] });
+    const r = await v.enroll("a", "4071");
+    for (let i = 0; i < wrongBefore; i++) {
+      await v.verify("a", "4072", r);
+      await v.verify("a", "4071", r);
+    }
+    const ok = await v.verify("a", "4071", r);
+    assert.equal(ok.wrongTries, wrongBefore);
+    let mistakes = 1;
+    while ((await v.verify("a", "4072", r)).outcome !== "LOCKED") mistakes++;
+    assert.equal(mistakes, ok.attemptsLeft);
+  }
 });

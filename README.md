@@ -43,7 +43,7 @@ With 6 digits, over all PINs: about 0.2% and 0.001% for N = 10, and about 0.4% a
 Every strong re-authentication starts a new count, so someone who goes on unnoticed gets N more tries each time. Tell the
 owner about wrong tries (`wrongTries`), and ask for a new PIN after a block.
 
-> **Version 0.1.0 understated this risk. Please upgrade to 0.1.1.** Its limit opened again by itself after 30 days, so its 1.54%
+> **Version 0.1.0 understated this risk. Please upgrade to 0.1.1 or later.** Its limit opened again by itself after 30 days, so its 1.54%
 > was per 30 days, not in total. Someone able to try on the owner's device all year could reach about 20% with 4 digits
 > and one layout per entry (13 times 20 tries).
 
@@ -71,13 +71,18 @@ On the server:
 import { createPinVerifier } from "@united-valuta/pin-guard/server";
 import { decideAccess } from "@united-valuta/pin-guard";
 const pins = createPinVerifier({ serverKey, store, maxAttempts: 5, maxTotal: 20 }); // serverKey: 32+ random bytes, not in the database
-const { outcome, retryAfterMs, wrongTries } = await pins.verify(accountId, pin, record);
+const { outcome, attemptsLeft, retryAfterMs, wrongTries = 0 } = await pins.verify(accountId, pin, record);
+if (outcome === "OK" && wrongTries >= 5) {
+  show(`After ${attemptsLeft} more mistakes you will need your passkey.`); // and offer the passkey right away
+}
 const access = decideAccess({ pin: outcome, deviceKeyVerified }); // from your own passkey check on a fresh challenge
 ```
 - `store.reserve` must check the wait, add one attempt and return the totals in a single atomic step. `store.settle` must subtract, not set to
   zero. The totals must never expire. The comments in `src/server.ts` say exactly what each has to do.
 - After the last wrong try, in a row or in total, the PIN stays blocked. Only `pins.resetAfterStrongReauth(accountId)` lifts that.
   Call it after a passkey or biometric check on the device, or account recovery, never after a PIN alone.
+- An owner's own typing mistakes count too, and they add up. The example warns from 5 wrong tries on. Once the owner has used
+  the passkey, call `resetAfterStrongReauth`, so they do not block themselves.
 - Wrong PINs in a row make the next try wait: 30 seconds after the 4th, then 1, 5 and 15 minutes, 1 hour, and 3 hours after
   the 9th. A correct PIN ends the waiting. With the default `maxAttempts` of 5 the account locks at the 5th, so the longer
   waits only count if you raise it (10 at most). Tell people how long to wait: `retryAfterMs`. Change the steps with `waits`.

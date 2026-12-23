@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.2-preview.1
+- Fixed a rare race: a correct PIN that finished just after a reset could take one later wrong try off the count.
+- **Change your store:** `reserve` must also return `generation`, `clear` must raise it, and `settle` must ignore an older one. A
+  store without it is refused, so nobody gets in by accident.
+- README: how to warn owners before they block themselves with their own typing mistakes.
+
 ## 0.1.1-preview.1
 **Advisory: everyone who uses the server part of 0.1.0 should upgrade.** Its limit of 20 wrong tries opened again by itself after 30
 days, and the README understated what that means: 1.54% was per 30 days, not in total. Someone able to keep trying on the

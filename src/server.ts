@@ -25,6 +25,8 @@ export interface Reserved {
   total: number;
   /** Time still to wait, or 0. */
   waitMs: number;
+  /** How often `clear` ran for this account: 0, 1, 2, ... */
+  generation: number;
 }
 export interface AttemptStore {
   /**
@@ -38,14 +40,16 @@ export interface AttemptStore {
   reserve(accountId: string, limits: Limits): Promise<Reserved>;
   /**
    * Called after a correct PIN, atomically: lower the streak by `reserved.streak` and the total by 1 (neither below 0).
-   * Do not set them to 0: that would erase tries that others made.
+   * Do not set them to 0: that would erase tries that others made. If the account's generation is no longer
+   * `reserved.generation`, change nothing: `clear` already took this try away.
    */
   settle(accountId: string, reserved: Reserved): Promise<void>;
-  /** Sets both totals to 0. Only `resetAfterStrongReauth` calls this. */
+  /** Atomically sets both totals to 0 and adds 1 to the generation. Keep the generation for good. Only `resetAfterStrongReauth` calls this. */
   clear(accountId: string): Promise<void>;
 }
 export interface PinResult {
   outcome: PinOutcome;
+  /** Wrong tries that can still follow before the PIN is blocked, if no correct one comes in between. */
   attemptsLeft: number;
   /** How long to wait before the next try, in milliseconds. Show this to the user. */
   retryAfterMs: number;
@@ -144,7 +148,7 @@ export function createPinVerifier(options: PinVerifierOptions) {
       if (!isPinShape(pin)) return { outcome: "INVALID_INPUT", attemptsLeft: 0, retryAfterMs: 0 };
       const used = await store.reserve(accountId, limits); // counted BEFORE checking, so a crash or a race never gives a free try
       const least = used?.counted ? 1 : 0;
-      if (typeof used?.counted !== "boolean" || ![used.streak, used.total].every((n) => Number.isInteger(n) && n >= least) || !Number.isFinite(used.waitMs) || used.waitMs < 0 || (used.counted && used.waitMs > 0)) throw new Error("attempt_store_invalid");
+      if (typeof used?.counted !== "boolean" || ![used.streak, used.total].every((n) => Number.isInteger(n) && n >= least) || !Number.isFinite(used.waitMs) || used.waitMs < 0 || (used.counted && used.waitMs > 0) || !Number.isSafeInteger(used.generation) || used.generation < 0) throw new Error("attempt_store_invalid");
       const left = Math.min(maxAttempts - used.streak, maxTotal - used.total);
       if (left < 0 || (!used.counted && left === 0)) return { outcome: "LOCKED", attemptsLeft: 0, retryAfterMs: 0 };
       if (!used.counted) {
@@ -180,31 +184,32 @@ export function createPinVerifier(options: PinVerifierOptions) {
 /** For tests and demos only: one process, lost on restart. Refuses new accounts when full instead of growing or forgetting. */
 export function memoryAttemptStore(options: { maxAccounts?: number; now?: () => number } = {}): AttemptStore {
   const { maxAccounts = 10_000, now = Date.now } = options;
-  const accounts = new Map<string, { streak: number; total: number; last: number }>();
+  const accounts = new Map<string, { streak: number; total: number; last: number; generation: number }>();
   return {
     async reserve(id, { maxAttempts, maxTotal, waits }) {
       let a = accounts.get(id);
       if (!a) {
         if (accounts.size >= maxAccounts) throw new Error("memory_store_full");
-        accounts.set(id, (a = { streak: 0, total: 0, last: 0 }));
+        accounts.set(id, (a = { streak: 0, total: 0, last: 0, generation: 0 }));
       }
-      if (a.streak >= maxAttempts || a.total >= maxTotal) return { counted: false, streak: a.streak, total: a.total, waitMs: 0 };
+      if (a.streak >= maxAttempts || a.total >= maxTotal) return { counted: false, streak: a.streak, total: a.total, waitMs: 0, generation: a.generation };
       const time = now(), wait = waitAfter(waits, a.streak);
       const waitMs = wait === 0 ? 0 : Math.min(wait, a.last + wait - time); // never longer than the wait itself, also if the clock went back
-      if (waitMs > 0) return { counted: false, streak: a.streak, total: a.total, waitMs };
+      if (waitMs > 0) return { counted: false, streak: a.streak, total: a.total, waitMs, generation: a.generation };
       a.streak++;
       a.total++;
       a.last = time;
-      return { counted: true, streak: a.streak, total: a.total, waitMs: 0 };
+      return { counted: true, streak: a.streak, total: a.total, waitMs: 0, generation: a.generation };
     },
     async settle(id, reserved) {
       const a = accounts.get(id);
-      if (!a) return;
+      if (!a || a.generation !== reserved.generation) return;
       a.streak = Math.max(0, a.streak - reserved.streak);
       a.total = Math.max(0, a.total - 1);
     },
     async clear(id) {
-      accounts.delete(id);
+      const a = accounts.get(id);
+      if (a) accounts.set(id, { streak: 0, total: 0, last: 0, generation: a.generation + 1 });
     },
   };
 }

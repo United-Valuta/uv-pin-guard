@@ -1,6 +1,6 @@
 {
   "name": "@united-valuta/pin-guard",
-  "version": "0.1.1-preview.1",
+  "version": "0.1.2-preview.1",
   "description": "A PIN pad whose digits move, plus server-side PIN checks with an attempt limit. Makes it much harder to derive a PIN from hand movements. Zero runtime dependencies.",
   "type": "module",
   "license": "Apache-2.0 OR MIT",
