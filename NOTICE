@@ -1,0 +1,8 @@
+United Valuta PIN Guard
+Copyright 2026 United Valuta
+
+Licensed under the Apache License, Version 2.0 (LICENSE-APACHE) or the MIT License (LICENSE-MIT), at your option.
+SPDX-License-Identifier: Apache-2.0 OR MIT
+
+Zero runtime dependencies: only the Node.js standard library and web platform features.
+No machine-learning model weights, no biometric data and no recordings are included.

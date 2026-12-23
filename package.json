@@ -1,0 +1,15 @@
+{
+  "name": "@united-valuta/pin-guard",
+  "version": "0.1.0-preview.1",
+  "description": "A PIN pad whose digits move, plus server-side PIN checks with an attempt limit. Makes it much harder to derive a PIN from hand movements. Zero runtime dependencies.",
+  "type": "module",
+  "license": "Apache-2.0 OR MIT",
+  "engines": { "node": ">=22.18" },
+  "exports": { ".": "./src/index.ts", "./server": "./src/server.ts" },
+  "files": ["src", "README.md", "THREATS.md", "LICENSE-APACHE", "LICENSE-MIT", "NOTICE", "SECURITY.md", "CHANGELOG.md"],
+  "scripts": {
+    "test": "node --test --test-concurrency=1 \"test/**/*.test.ts\"",
+    "benchmark": "node benchmark/run.ts",
+    "build": "node tools/build.ts"
+  }
+}

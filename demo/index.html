@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PIN Guard demo</title>
+<style>body{font:1rem system-ui,sans-serif;margin:2rem;max-width:40rem}</style>
+<h1>PIN Guard demo</h1>
+<p>Do not use a real PIN here. The digits change place for every entry.</p>
+<label><input type="checkbox" id="digit"> Move the digits after every press</label>
+<div id="pads"></div>
+<p id="result" role="status"></p>
+<script type="module">
+  import { createPinPad, isWeakPin } from "../dist/index.js";
+  const result = document.querySelector("#result"), box = document.querySelector("#digit"), pads = document.querySelector("#pads");
+  let pad;
+  const show = () => {
+    pad?.destroy();
+    const host = document.createElement("div");
+    pads.replaceChildren(host);
+    pad = createPinPad(host, {
+      length: 4,
+      reshuffle: box.checked ? "digit" : "entry",
+      onComplete: (pin) => {
+        result.textContent = isWeakPin(pin) ? "Complete. This PIN would be refused as too easy." : "Complete. This PIN would be accepted.";
+        setTimeout(() => pad.reset(), 1500);
+      },
+    });
+  };
+  box.addEventListener("change", show);
+  show();
+</script>
+</html>
