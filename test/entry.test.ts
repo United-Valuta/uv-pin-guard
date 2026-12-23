@@ -93,5 +93,5 @@ test("easy PINs are refused, and a PIN alone never gives access", () => {
   assert.equal(decideAccess({ pin: "OK", deviceKeyVerified: true }), "ALLOW");
   assert.equal(decideAccess({ pin: "OK", deviceKeyVerified: false }), "DENY");
   assert.equal(decideAccess({ pin: "OK", deviceKeyVerified: "yes" as unknown as boolean }), "DENY");
-  for (const pin of ["WRONG_PIN", "LOCKED", "INVALID_INPUT"] as const) assert.equal(decideAccess({ pin, deviceKeyVerified: true }), "DENY");
+  for (const pin of ["WRONG_PIN", "WAIT", "LOCKED", "INVALID_INPUT"] as const) assert.equal(decideAccess({ pin, deviceKeyVerified: true }), "DENY");
 });

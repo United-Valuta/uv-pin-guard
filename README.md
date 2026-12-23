@@ -17,7 +17,7 @@ measured and what is only claimed.
 |---|---|---|
 | Moving digits | `src/layout.ts`, `src/entry.ts` | New random layout for every entry, or after every digit (`reshuffle: "digit"`), from the browser's cryptographic random source |
 | PIN pad | `src/pad.ts` | Buttons only: no input field, no key listeners, no sound, no vibration, no press highlight. Goes blank after the last digit. Drops a half-typed PIN when the page is hidden |
-| Server check | `src/server.ts` | Slow hash plus a secret server key, constant-time comparison, attempts counted before the check so parallel guesses do not slip through. A second limit over 30 days that a correct PIN does not clear |
+| Server check | `src/server.ts` | Slow hash plus a secret server key, constant-time comparison, attempts counted before the check so parallel guesses do not slip through. A second limit on all wrong tries, which neither time nor a correct PIN clears. After the 4th wrong PIN in a row a wait that keeps growing |
 | Rules | `src/policy.ts` | Refuses very easy PINs. Access needs the PIN **and** a verified device key |
 
 ## What the simulator shows
@@ -30,8 +30,22 @@ screen. For 4-digit PINs that are all equally likely:
 | New layout per entry | 0.45% | 0.23% |
 | New layout per digit | 0.03% | 0.03% |
 
-Someone who may keep trying up to the 30-day limit of 20 wrong tries reaches 1.54% with one layout per entry and 0.22% with
-one per digit (easy PINs refused). With 6 digits, over all PINs, that is about 0.4% and 0.002%.
+The server allows at most N wrong tries between two strong re-authentications (a passkey or biometrics on the device, or
+account recovery). Neither time nor a correct PIN starts that count again. The chance within those N tries, easy PINs refused:
+
+| N (`maxTotal`) | Layout per entry | Layout per digit |
+|---|---|---|
+| 10 | 0.77% | 0.11% |
+| 20 (default) | 1.54% | 0.22% |
+
+With 6 digits, over all PINs: about 0.2% and 0.001% for N = 10, and about 0.4% and 0.002% for N = 20.
+
+Every strong re-authentication starts a new count, so someone who goes on unnoticed gets N more tries each time. Tell the
+owner about wrong tries (`wrongTries`), and ask for a new PIN after a block.
+
+> **Version 0.1.0 understated this risk. Please upgrade to 0.1.1.** Its limit opened again by itself after 30 days, so its 1.54%
+> was per 30 days, not in total. Someone able to try on the owner's device all year could reach about 20% with 4 digits
+> and one layout per entry (13 times 20 tries).
 
 This is a calculation about positions, not a test with real video or a real AI model. People do not choose PINs evenly,
 so real figures are higher ([THREATS.md](THREATS.md)). With one layout per entry, the hand still shows which presses were the same key: `1111`
@@ -56,14 +70,17 @@ On the server:
 ```ts
 import { createPinVerifier } from "@united-valuta/pin-guard/server";
 import { decideAccess } from "@united-valuta/pin-guard";
-const pins = createPinVerifier({ serverKey, store, maxAttempts: 5, maxRecent: 20 }); // serverKey: 32+ random bytes, not in the database
-const { outcome } = await pins.verify(accountId, pin, record);
+const pins = createPinVerifier({ serverKey, store, maxAttempts: 5, maxTotal: 20 }); // serverKey: 32+ random bytes, not in the database
+const { outcome, retryAfterMs, wrongTries } = await pins.verify(accountId, pin, record);
 const access = decideAccess({ pin: outcome, deviceKeyVerified }); // from your own passkey check on a fresh challenge
 ```
-- `store.reserve` must add one attempt and return both totals in a single atomic step. `store.settle` must subtract, not set to
-  zero. The comments in `src/server.ts` say exactly what each has to do.
-- After the last attempt in a row the account stays locked. Unlock it with something stronger than the PIN, then clear its
-  attempts in your store.
+- `store.reserve` must check the wait, add one attempt and return the totals in a single atomic step. `store.settle` must subtract, not set to
+  zero. The totals must never expire. The comments in `src/server.ts` say exactly what each has to do.
+- After the last wrong try, in a row or in total, the PIN stays blocked. Only `pins.resetAfterStrongReauth(accountId)` lifts that.
+  Call it after a passkey or biometric check on the device, or account recovery, never after a PIN alone.
+- Wrong PINs in a row make the next try wait: 30 seconds after the 4th, then 1, 5 and 15 minutes, 1 hour, and 3 hours after
+  the 9th. A correct PIN ends the waiting. With the default `maxAttempts` of 5 the account locks at the 5th, so the longer
+  waits only count if you raise it (10 at most). Tell people how long to wait: `retryAfterMs`. Change the steps with `waits`.
 - If you raise `cost` later, list the previous value in `olderCosts`, so old records keep working and timing stays equal.
 - Anyone who knows an account name can use up its attempts. Check the device key first, so strangers cannot lock people out.
 - Use 6 digits or more where you can.

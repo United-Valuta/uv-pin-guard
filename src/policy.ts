@@ -16,7 +16,8 @@ export function isWeakPin(pin: string): boolean {
   return /^(?:19|20)[0-9]{2}$/.test(pin); // a year
 }
 
-export type PinOutcome = "OK" | "WRONG_PIN" | "LOCKED" | "INVALID_INPUT";
+/** WAIT: tried again too soon. The PIN was not checked and the try was not counted. */
+export type PinOutcome = "OK" | "WRONG_PIN" | "WAIT" | "LOCKED" | "INVALID_INPUT";
 export type AccessDecision = "ALLOW" | "DENY";
 
 /**

@@ -1,10 +1,10 @@
 # Release signing
 
-Status: **prepared, not used yet**. No release of this package has been signed so far. The workflow
+Status: **in use** since v0.1.0-preview.1. The workflow
 `.github/workflows/release.yml` starts from a version tag and signs without a stored key: GitHub's identity token gets a
 short-lived certificate from Sigstore, and the attestation is recorded in a public log.
 
-Check a release, once there is one:
+Check a release:
 ```
 gh release download <tag> --repo United-Valuta/uv-pin-guard --dir release
 gh attestation verify release/uv-pin-guard-<tag>.tar.gz --repo United-Valuta/uv-pin-guard \

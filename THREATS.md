@@ -35,6 +35,11 @@ These are laboratory results with small groups. They are not rates for daily lif
 - The strongest step is not a better pad but needing more than the PIN: a key that cannot leave the device, and a server
   that stops after a few attempts.
 
+- A refused try shows whether there were wrong tries lately. During a wait, it also shows that the owner has not signed in
+  since. It does not show whether the account has a PIN.
+- Every strong re-authentication by the owner gives a guesser a new set of tries. README.md gives the chance per set.
+- Version 0.1.0 understated the risk of slow guessing: its limit opened again after 30 days. Fixed in 0.1.1.
+
 ## People do not choose PINs evenly
 Our percentages assume that every PIN is equally likely. In reality some are far more popular. In a study of banking PINs
 people chose themselves, a thief who knows the owner's date of birth was estimated to succeed once in every 11 to 18
@@ -47,5 +52,5 @@ PINs and hand positions work together: that is an open gap.
 1. Make a passkey, or biometrics that stay on the device, the default. Keep a PIN only as a fallback.
 2. Ask for at least 6 digits. Move people with a 4-digit PIN at their next unlock: explain why, and do not lock them out.
 3. Never give access on a PIN alone. Always check a key that cannot leave the device as well.
-4. Limit the attempts on the server, with a waiting time that grows. This package has a limit in a row and a
-   limit over 30 days; the growing waiting time is not built in yet.
+4. Limit the attempts on the server, with a waiting time that grows. This package has a
+   limit in a row, a limit on all wrong tries that only a strong re-authentication clears, and a growing wait.

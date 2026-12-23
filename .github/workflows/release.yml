@@ -57,7 +57,7 @@ jobs:
       - name: Source tarball from the commit, and checksums
         run: |
           mkdir "$RUNNER_TEMP/dist"
-          jq -e --arg c "$GITHUB_SHA" '.commit == $c' "$RUNNER_TEMP/benchmark/benchmark.json"
+          jq -e --arg c "$GITHUB_SHA" '.commit == $c and .dirty == false' "$RUNNER_TEMP/benchmark/benchmark.json"
           cp "$RUNNER_TEMP/benchmark/benchmark.json" "$RUNNER_TEMP/dist/benchmark.json"
           git archive --format=tar.gz --prefix="uv-pin-guard-$TAG/" -o "$RUNNER_TEMP/dist/uv-pin-guard-$TAG.tar.gz" "$GITHUB_SHA"
           cd "$RUNNER_TEMP/dist" && sha256sum "uv-pin-guard-$TAG.tar.gz" benchmark.json > SHA256SUMS && cat SHA256SUMS
